@@ -27,7 +27,7 @@ import string
 import time
 
 import googleapiclient.discovery
-from google.cloud import secretmanager
+from google.cloud import parametermanager_v1, secretmanager
 
 import gcp.auth
 import gcp.project
@@ -48,7 +48,7 @@ MAX_NETBIOS_COMPUTER_NAME_LENGTH = 15
 PASSWORD_RESET_RETRIES = 10
 
 PROGRAM_NAME = "ad-joining"
-PROGRAM_VERSION = "2.1.3"
+PROGRAM_VERSION = "2.2.0"
 
 #------------------------------------------------------------------------------
 # Utility functions.
@@ -134,7 +134,28 @@ def __read_ad_password():
             __read_required_setting("SECRET_NAME"), 
             __read_setting("SECRET_VERSION"))
 
+def __read_parameter_certificate():
+    project = __read_required_setting("PM_PROJECT")
+    name = __read_required_setting("PM_NAME_CACERT")
+    region = __read_setting("PM_REGION_CACERT") or "global"
+    version = __read_setting("PM_VERSION_CACERT") or "latest"
+
+    options = None
+    if region != "global":
+        options = {"api_endpoint": f"parametermanager.{region}.rep.googleapis.com"}
+
+    with parametermanager_v1.ParameterManagerClient(client_options=options) as client:
+        path = client.parameter_version_path(project, region, name, version)
+        response = client.render_parameter_version(request={"name": path})
+        return response.rendered_payload.decode("utf-8")
+
 def __read_certificate_data():
+    parameter_settings = ("PM_NAME_CACERT", "PM_REGION_CACERT", "PM_VERSION_CACERT")
+    if any(key in os.environ for key in parameter_settings):
+        if "SM_NAME_CACERT" in os.environ:
+            raise ConfigurationException("Configure only one CA certificate source")
+        return __read_parameter_certificate()
+
     secret_project_id = __read_setting_secret_manager_project()
     secret_name = __read_setting("SM_NAME_CACERT")
     secret_version = __read_setting("SM_VERSION_CACERT")
@@ -163,7 +184,7 @@ def __connect_to_activedirectory(ad_site=None):
 
     certificate_data = None
     if use_ldaps:
-        # Retrieve certificate data from Secret Manager
+        # Retrieve the configured CA certificate chain
         certificate_data = __read_certificate_data()
 
     # If we used SRV records to look up domain controllers, then it is possible that

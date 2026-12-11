@@ -37,9 +37,21 @@ The `register-computer` app obtains its configuration from the environment and s
 
 If you want to use LDAPS to communicate with Active Directory you will need to pass the following environment variables:
 
-* `USE_LDAPS`: If set to `true` TLS secured LDAP on port 636 will be used when communicating with Active Directory. Defaults to `false`. __Note:__ When using LDAPS and a private Certification Authority make sure the CA public certificate is uploaded to Secret Manager and the `SM_NAME_CACERT` and `SM_VERSION_CACERT` options are set accordingly.
-* `SM_NAME_CACERT` (optional see `SM_PROJECT_CACERT`): Name of the secret which holds the certificate trust chain for the Certification Authority in Secret Manager.
-* `SM_VERSION_CACERT` (optional see `SM_PROJECT_CACERT`): Version of the secret which holds the certificate trust chain for the Certification Authority in Secret Manager. Defaults to `latest`.
+* `USE_LDAPS`: If set to `true` TLS secured LDAP on port 636 will be used when communicating with Active Directory. Defaults to `false`.
+
+For a private CA, choose one source for the PEM trust chain. With LDAPS enabled, setting `SM_NAME_CACERT` alongside any of `PM_NAME_CACERT`, `PM_VERSION_CACERT`, or `PM_REGION_CACERT` causes registration to fail with `Configure only one CA certificate source` before it reads either certificate. The project settings `SM_PROJECT` and `PM_PROJECT` can coexist.
+
+| Setting | Purpose |
+| --- | --- |
+| `SM_PROJECT` | Project containing the Secret Manager secret. Also used for the AD password when configured. |
+| `SM_NAME_CACERT` | Secret containing the CA chain. |
+| `SM_VERSION_CACERT` | Secret version. Defaults to `latest`. |
+| `PM_PROJECT` | Project containing the Parameter Manager parameter. Required for this source. |
+| `PM_NAME_CACERT` | Name of the parameter containing the plain-text PEM chain. Required for this source. |
+| `PM_VERSION_CACERT` | Parameter version ID. Defaults to `latest`. |
+| `PM_REGION_CACERT` | Parameter location. Defaults to `global`. For a regional parameter, set its region, for example `europe-west1`. |
+
+For Parameter Manager, enable `parametermanager.googleapis.com` in the parameter project and grant the registration service account `roles/parametermanager.parameterAccessor` on the parameter. You can still use Secret Manager for the AD password. [Parameter Manager access guide](https://docs.cloud.google.com/secret-manager/parameter-manager/docs/render-parameter-version)
 
 If you are using Google Microsoft Managed AD, [follow the steps in the documentation to enable LDAPS](https://cloud.google.com/managed-microsoft-ad/docs/how-to-use-ldaps).
 
