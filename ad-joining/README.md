@@ -24,8 +24,9 @@ The `register-computer` app obtains its configuration from the environment and s
 
 * `AD_DOMAIN` (required): DNS domain used by Active Directory
 * `AD_DOMAINCONTROLLER` (optional): Name or IP of domain controller to use. If not specified, the app will locate a domain controller via DNS automatically. This variable should only be used for testing.
-* `AD_USERNAME` (required): Username of Active Directory service user. The user must have permission to manage computer objects in the OUs used for automatic domain joining. The value must be provided in `NETBIOS-DOMAIN\SAM-ACCOUNT-NAME` format, UPNs are not supported.
+* `AD_USERNAME` (required): Username of Active Directory service user. The user must have permission to manage computer objects in the OUs used for automatic domain joining and have a `userPrincipalName` for Kerberos password resets. For NTLM, use `NETBIOS-DOMAIN\SAM-ACCOUNT-NAME`. For simple bind, use that format, a UPN such as `user@example.com`, or the user's distinguished name such as `CN=User,OU=Service Accounts,DC=example,DC=com`.
 * `AD_PASSWORD` (optional): Clear-text password of Active Directory service user.  This variable should only be used for testing.
+* `LDAP_BIND_AUTHENTICATION` (optional): LDAP bind method, `ntlm` (default) or `simple` (case-insensitive). Simple bind requires `USE_LDAPS=true` and nonempty credentials. LDAP referrals are not followed with simple bind, to prevent credential disclosure on a downgraded connection.
 * `SM_PROJECT` (or `SECRET_PROJECT_ID` for backward compatibility): Project ID under which secrets are stored.
 * `SM_NAME_ADPASSWORD` (or `SECRET_NAME` for backward compatibility) (required unless `AD_PASSWORD` is used): Name of the secret under which the AD credentials have been stored in Secret Manager.
 * `SM_VERSION_ADPASSWORD` (or `SECRET_VERSION` for backward compatibility) (required unless `AD_PASSWORD` is used): Version of the secret under which the AD credentials have been stored in Secret Manager. Defaults to `latest`.
@@ -38,6 +39,8 @@ The `register-computer` app obtains its configuration from the environment and s
 If you want to use LDAPS to communicate with Active Directory you will need to pass the following environment variables:
 
 * `USE_LDAPS`: If set to `true` TLS secured LDAP on port 636 will be used when communicating with Active Directory. Defaults to `false`.
+
+LDAPS verifies the domain controller's certificate chain and hostname using the system trust store or the configured CA chain. Simple binds are never attempted without this verification; configure the domain controller name to match its certificate.
 
 For a private CA, choose one source for the PEM trust chain. With LDAPS enabled, setting `SM_NAME_CACERT` alongside any of `PM_NAME_CACERT`, `PM_VERSION_CACERT`, or `PM_REGION_CACERT` causes registration to fail with `Configure only one CA certificate source` before it reads either certificate. The project settings `SM_PROJECT` and `PM_PROJECT` can coexist.
 
@@ -90,6 +93,8 @@ VM instances that lack a `target_ou` metadata key will not be joined to Active D
    * If you created a managed instance group (MIG) with the wrong `target_ou` value, create a new instance template, update the MIG, and then manually delete the old group in AD.  
 
 ## Testing locally
+
+From the `register-computer` directory, run the focused LDAP tests with `python -m unittest discover -s tests`. The TLS tests require `openssl` to generate a temporary certificate.
 
 ### Launching the app
 
