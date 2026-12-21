@@ -169,6 +169,16 @@ def __read_certificate_data():
 def __connect_to_activedirectory(ad_site=None):
     domain = __read_required_setting("AD_DOMAIN")
 
+    authentication_method = __read_setting("LDAP_BIND_AUTHENTICATION")
+    authentication_method = "ntlm" if authentication_method is None else authentication_method.lower()
+    if authentication_method not in ("ntlm", "simple"):
+        raise ConfigurationException("LDAP_BIND_AUTHENTICATION must be 'ntlm' or 'simple'")
+
+    use_ldaps = __read_setting("USE_LDAPS")
+    use_ldaps = False if use_ldaps is None else use_ldaps.lower() == "true"
+    if authentication_method == "simple" and not use_ldaps:
+        raise ConfigurationException("Simple LDAP bind requires USE_LDAPS=true")
+
     if "AD_DOMAINCONTROLLER" in os.environ:
         # Use explicitly defined DC.
         domain_controllers = [os.environ["AD_DOMAINCONTROLLER"]]
@@ -176,11 +186,6 @@ def __connect_to_activedirectory(ad_site=None):
         # Look up DC in DNS.
         domain_controllers = ad.domain.ActiveDirectoryConnection.locate_domain_controllers(
             domain, ad_site)
-
-    # Determine if LDAPS should be used for Active Directory connection
-    # Environmental variable stores strings convert to bool
-    use_ldaps = __read_setting("USE_LDAPS")
-    use_ldaps = False if use_ldaps is None else use_ldaps.lower() == "true"
 
     certificate_data = None
     if use_ldaps:
@@ -198,7 +203,8 @@ def __connect_to_activedirectory(ad_site=None):
                     __read_required_setting("AD_USERNAME"),
                     __read_ad_password(),
                     use_ldaps,
-                    certificate_data)
+                    certificate_data,
+                    authentication_method)
         except Exception as e:
             logging.exception("Failed to connect to DC '%s': %s" % (dc, e))
 
@@ -594,7 +600,7 @@ def __register_computer(request):
             domain,
             ad_connection.get_domain_controller(),
             ad_connection.get_domain_controller(),
-            ad_connection.get_upn_by_samaccountname(ad_connection.get_user()),
+            ad_connection.get_user_upn(ad_connection.get_user()),
             __read_ad_password())
 
         set_password_attempt = 0

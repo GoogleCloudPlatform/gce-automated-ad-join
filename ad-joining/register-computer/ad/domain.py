@@ -24,8 +24,8 @@ import time
 import ldap3
 import ldap3.utils.conv
 from ldap3 import Tls
-from ldap3.core.exceptions import LDAPException, LDAPStrongerAuthRequiredResult
-from ldap3.utils.dn import escape_rdn
+from ldap3.core.exceptions import LDAPException, LDAPInvalidDnError, LDAPStrongerAuthRequiredResult
+from ldap3.utils.dn import escape_rdn, parse_dn
 
 import ldap3.core.exceptions
 import logging
@@ -141,28 +141,34 @@ class ActiveDirectoryConnection(object):
         return [str(record.target)[:-1] if str(record.target).endswith(".") else str(record.target) for record in records_sorted]
 
     @staticmethod
-    def connect(domain_controller, base_dn, user, password, use_ldaps=False, certificate_data=None):
+    def connect(domain_controller, base_dn, user, password, use_ldaps=False, certificate_data=None, authentication_method="ntlm"):
+        if authentication_method not in ("ntlm", "simple"):
+            raise LdapException("Unsupported LDAP bind authentication method")
+        if authentication_method == "simple" and (not use_ldaps or not user or not password):
+            raise LdapException("Simple LDAP bind requires LDAPS and nonempty credentials")
+
         logging.info("Connecting to LDAP endpoint of '%s' as '%s'" % (domain_controller, user))
 
         if use_ldaps:
             logging.info("Using LDAP over SSL/TLS")
-            tls_configuration = Tls(ssl.create_default_context(ssl.Purpose.SERVER_AUTH), validate=ssl.CERT_REQUIRED)
-
             if certificate_data is not None:
                 logging.debug("Using configured CA certificate data")
-                tls_configuration.ca_certs_data = certificate_data
+            tls_configuration = Tls(validate=ssl.CERT_REQUIRED, ca_certs_data=certificate_data)
 
             server = ldap3.Server(domain_controller, port=636, connect_timeout=5, use_ssl=True, tls=tls_configuration)
         else:
             server = ldap3.Server(domain_controller, port=389, connect_timeout=5, use_ssl=False)
 
-        connection = ldap3.Connection(server, user=user, password=password, authentication=ldap3.NTLM, raise_exceptions=True, receive_timeout=20)
+        authentication = ldap3.NTLM if authentication_method == "ntlm" else ldap3.SIMPLE
+        connection = ldap3.Connection(
+            server, user=user, password=password, authentication=authentication,
+            auto_referrals=authentication_method != "simple", raise_exceptions=True, receive_timeout=20)
 
         try:
             if connection.bind():
                 return ActiveDirectoryConnection(domain_controller, connection, base_dn)
         except LDAPStrongerAuthRequiredResult:
-            logging.exception("Failed to connect to LDAP endpoint: Active Directory requires LDAPS for NTLM binds")
+            logging.exception("Failed to connect to LDAP endpoint: Active Directory requires stronger authentication")
         except LDAPException as e:
             logging.warn("Failed to connect to LDAP endpoint: %s" % e)
 
@@ -310,17 +316,38 @@ class ActiveDirectoryConnection(object):
         else:
             return self.__to_scalar(self.__connection.entries[0]["nETBIOSNAME"])
 
-    def get_upn_by_samaccountname(self, samaccountname):
-        if "\\" in samaccountname:
-            samaccountname = samaccountname.split("\\")[1]
+    def get_user_upn(self, user):
+        try:
+            parse_dn(user)
+            is_dn = True
+        except LDAPInvalidDnError:
+            is_dn = False
+
+        if is_dn:
+            search_base = user
+            search_scope = ldap3.BASE
+            search_filter = "(objectClass=user)"
+        else:
+            search_base = self.__base_dn
+            search_scope = ldap3.SUBTREE
+            if "\\" in user:
+                user = user.split("\\", 1)[1]
+                attribute = "sAMAccountName"
+            elif "@" in user:
+                attribute = "userPrincipalName"
+            else:
+                attribute = "sAMAccountName"
+            search_filter = "(&(objectClass=user)(%s=%s))" % (
+                attribute, ldap3.utils.conv.escape_filter_chars(user))
 
         self.__connection.search(
-            search_filter="(&(objectClass=user)(sAMAccountName=%s))" % ldap3.utils.conv.escape_filter_chars(samaccountname),
-            search_base=self.__base_dn,
+            search_filter=search_filter,
+            search_base=search_base,
+            search_scope=search_scope,
             attributes=["userPrincipalName"])
 
         if len(self.__connection.entries) == 0:
-            raise LdapException("User '%s' not found in directory" % samaccountname)
+            raise LdapException("User '%s' not found in directory" % user)
         else:
             return self.__to_scalar(self.__connection.entries[0]["userPrincipalName"])
 
