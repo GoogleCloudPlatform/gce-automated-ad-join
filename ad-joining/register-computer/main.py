@@ -210,7 +210,7 @@ def __generate_password(length=40):
     password = "".join(secrets.choice(alphabet) for _ in range(length))
     return password
 
-def __get_managed_instance_group_for_instance(gce_instance):    
+def __get_managed_instance_group_for_instance(gce_instance):
     if ("metadata" in gce_instance.keys() and "items" in gce_instance["metadata"]):
         metadata_created_by = next((x for x in gce_instance["metadata"]["items"] if x["key"] == "created-by"), None)
 
@@ -226,8 +226,16 @@ def __get_managed_instance_group_for_instance(gce_instance):
             mig_info["zone"] = mig_id_parts[3] if mig_id_parts[2] == "zones" else None
             mig_info["region"] = mig_id_parts[3] if mig_id_parts[2] == "regions" else None
             mig_info["name"] = mig_id_parts[5]
+            mig_info["project_number"] = mig_id_parts[1]
 
-            return mig_info
+            # Verify the instance is indeed part of the MIG, and that the metadata value was not spoofed
+            if (gcp.project.Project(mig_info["project_number"]).is_instance_part_of_managed_instance_group(
+              mig_info["name"], 
+              mig_info["zone"], 
+              mig_info["region"],
+              gce_instance["name"])
+            ):
+                return mig_info
     return
 
 def __is_gke_nodepool_member(gce_instance):
