@@ -65,6 +65,27 @@ class Project(object):
                 return
             raise
 
+    def is_instance_part_of_managed_instance_group(self, group_name, zone, region, instance_name):
+        try:
+            if zone:
+                result = self.__gce_client.instanceGroupManagers().listManagedInstances(
+                    project=self.__project_id,
+                    zone=zone,
+                    instanceGroupManager=group_name,
+                    filter=f"name:{instance_name}").execute()
+            else:
+                result = self.__gce_client.regionInstanceGroupManagers().listManagedInstances(
+                    project=self.__project_id,
+                    region=region,
+                    instanceGroupManager=group_name,
+                    filter=f"name:{instance_name}").execute()
+            return (result and len(result) == 1)
+        except HttpError as e:
+            # Ignore 404 (Not Found) and return without result. Report all other errors
+            if e.resp.status == 404:
+                return
+            raise
+
     def get_managed_instance_group(self, group_name, zone, region):
         try:
             if zone:
